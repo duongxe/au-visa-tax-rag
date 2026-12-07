@@ -10,16 +10,19 @@ from an expected source page lands (questions.csv, source_urls).
 Usage:
     python -X utf8 -m src.evaluation.retrieval_eval
     python -X utf8 -m src.evaluation.retrieval_eval --no-rewrite   # original question only
+    EMBEDDING_BACKEND=gemini python -X utf8 -m src.evaluation.retrieval_eval   # Gemini index
 """
 from __future__ import annotations
 
 import argparse
 import time
 
-from ..retrieval.query import MODES, retrieve
+from ..retrieval.config import EMBEDDING_BACKEND
+from ..retrieval.embed import model_name
+from ..retrieval.query import ENABLED_MODES, retrieve
 from .run_answers import RUNS, load_answers, load_questions
 
-OUT = RUNS / "retrieval_compare.md"
+OUT = RUNS / ("retrieval_compare.md" if EMBEDDING_BACKEND == "local" else f"retrieval_compare_{EMBEDDING_BACKEND}.md")
 DEPTH = 10
 
 
@@ -30,7 +33,10 @@ def first_rank(hits: list[dict], expected: set[str]) -> int | None:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--no-rewrite", action="store_true", help="search with the question only")
+    ap.add_argument("--modes", default=",".join(ENABLED_MODES),
+                    help="comma-separated, default: every mode enabled here")
     args = ap.parse_args()
+    MODES = args.modes.split(",")
 
     answers = load_answers()
     qs = [q for q in load_questions() if q["in_corpus"]]
@@ -47,6 +53,7 @@ def main() -> None:
     n = len(qs)
     out = [f"# So sánh retrieval ({n} câu có trong tài liệu, "
            f"{'chỉ câu hỏi gốc' if args.no_rewrite else 'câu hỏi gốc + câu viết lại đã lưu'})", "",
+           f"Embedding: {model_name()}", "",
            "| Chế độ | hit@1 | hit@5 | hit@10 | MRR@10 | giây/câu |", "|---|---|---|---|---|---|"]
     for m in MODES:
         r = ranks[m]

@@ -1,0 +1,6 @@
+{
+  "embedding_model": "mistral-embed",
+  "dim": 1024,
+  "chunks": 5564,
+  "built_at": "2026-12-07"
+}

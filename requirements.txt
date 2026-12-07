@@ -1,15 +1,13 @@
-# Everything for local development: API + UI + data collection + evaluation.
-# GPU (NVIDIA): pip install torch --index-url https://download.pytorch.org/whl/cu126 trước
-torch
--r requirements-api.txt
--r requirements-ui.txt
-
-# Ingest (Giai đoạn 1)
-beautifulsoup4==4.15.0
-trafilatura==2.3.1
-pymupdf==2.1
-
-# Eval (Giai đoạn 4). Lưu ý: ragas kéo theo langchain-openai, yêu cầu openai<2
-# (vì vậy openai được ghim 1.109.1 ở requirements-api.txt).
-ragas==0.4.4
-pandas==3.1.1
+# Serverless API (Vercel): no torch, no local models. Embeddings come from the
+# Gemini API (EMBEDDING_BACKEND=gemini, index in data/index_gemini/).
+# Everything for local development (bge-m3, reranker, ingest, eval): requirements-dev.txt
+faiss-cpu==1.16.0
+rank-bm25==0.2.2
+numpy==2.5.5
+google-genai==3.6.1
+openai==1.109.1
+anthropic==2.12.0
+python-dotenv==1.2.4
+fastapi==0.165.0
+uvicorn[standard]==0.54.0
+pydantic==2.14.4

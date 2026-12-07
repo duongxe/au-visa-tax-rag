@@ -1,88 +1,84 @@
-# Deploy miễn phí: Hugging Face Spaces (API) + Vercel (giao diện)
+# Deploy miễn phí lên Vercel (API + giao diện)
 
-Hai dịch vụ dưới đây đều có gói miễn phí và **không cần thẻ**:
+Toàn bộ chạy trên gói **Hobby** miễn phí của Vercel, **không cần thẻ**. Cùng một repo GitHub được import thành **2 project**:
 
 ```
-Trình duyệt ──▶ Vercel: web/ (Next.js, trang tĩnh)
+Trình duyệt ──▶ project "web":  web/ (Next.js, trang tĩnh)
      │
-     └──fetch──▶ Hugging Face Space (Docker, CPU 2 vCPU / 16 GB):
-                 FastAPI + bge-m3 + FAISS + BM25 ──▶ Gemini / Groq / Mistral / OpenRouter
+     └─fetch──▶ project "api":  api/index.py (FastAPI, 1 hàm Python serverless)
+                  ├─ FAISS (data/index_mistral) trên 5.564 đoạn tài liệu
+                  ├─ Mistral embedding API (vector câu hỏi, 1 lần gọi/câu)
+                  └─ chuỗi LLM: Gemini / Groq / Mistral / OpenRouter
 ```
 
-| Phần | Nơi chạy | Ghi chú |
-|---|---|---|
-| API ([src/api/main.py](../src/api/main.py)) | Hugging Face Space, gói **CPU basic** miễn phí | Hugging Face tự build image từ [Dockerfile](../Dockerfile), nên máy bạn không cần Docker. Space **tự ngủ sau 48 giờ** không có ai dùng; lần gọi đầu sau khi ngủ phải chờ khoảng 1–2 phút. |
-| Giao diện ([web/](../web)) | Vercel, gói **Hobby** miễn phí | Trình duyệt gọi thẳng API. Giao diện tự chờ khi Space đang thức dậy, có hiện thông báo "Server miễn phí đang khởi động…". |
+**Vì sao không còn bge-m3 trên cloud?** bge-m3 cần torch và khoảng 3 GB RAM. Các nền tảng miễn phí không cần thẻ thì không có chừng đó RAM, còn Hugging Face bắt mua gói PRO mới chạy được Docker Space hoặc gọi model qua API. Vì vậy bản cloud dùng **Mistral embedding** (`mistral-embed`) với một index riêng ở `data/index_mistral/`. API chỉ cần khoảng 165 MB RAM và khởi động trong 2 giây. Trên máy bạn vẫn dùng bge-m3 như cũ (`EMBEDDING_BACKEND=local`).
 
-Bản trên Hugging Face **không dùng reranker** và chạy chế độ `hybrid`, có MRR@10 là 0,848 so với 0,880 khi có rerank. Lý do là trên 2 vCPU, reranker làm mỗi câu chậm thêm vài chục giây. Muốn bật thì thêm `--with-reranker` khi chạy script ở bước 2.
+Kết quả trên 42 câu đánh giá ([so sánh đầy đủ](../eval/runs/retrieval_compare_mistral.md)):
 
-## Bước 1: Tài khoản và token Hugging Face
+| Embedding | Chế độ | hit@1 | hit@5 | MRR@10 |
+|---|---|---|---|---|
+| bge-m3 (trên máy) | hybrid + rerank | 33/42 | 41/42 | 0,880 |
+| **mistral-embed (cloud)** | **vector** | 27/42 | **42/42** | 0,804 |
 
-1. Đăng ký tại https://huggingface.co/join. Không cần thẻ.
-2. Vào **Settings › Access Tokens › Create new token**, chọn loại **Write**, đặt tên ví dụ `deploy`, rồi bấm **Create** và copy token.
-3. Đăng nhập bằng terminal trên máy (trong thư mục dự án):
-   ```powershell
-   .venv\Scripts\activate
-   hf auth login
-   ```
-   Dán token khi được hỏi. Câu hỏi "Add token as git credential?" thì trả lời `n`. Token chỉ được lưu trên máy bạn; đừng gửi nó qua chat.
+Bản cloud xếp hạng nguồn đúng lên đầu ít hơn, nhưng vẫn luôn có nguồn đúng trong 5 đoạn đưa cho AI. Gemini embedding cũng đã được thử, nhưng gói miễn phí chỉ cho 1.000 đoạn văn/ngày, không đủ để index 5.564 đoạn.
 
-## Bước 2: Đẩy API lên Space
+Khi chạy trên Vercel (biến `VERCEL=1` do Vercel tự đặt), API tự dùng các mặc định sau, không cần khai báo thêm:
+- Mistral embedding, chế độ `vector`.
+- Không dùng reranker.
+- Giới hạn 300 câu/ngày và 10 câu/phút.
+- Cho phép mọi trang `https://*.vercel.app` gọi tới (CORS).
 
-Thay `<hf-user>` bằng tên tài khoản Hugging Face của bạn:
+## Bước 1: Tài khoản Vercel
 
-```powershell
-python -X utf8 -m deploy.hf_space --space <hf-user>/au-visa-tax-rag
-```
+Vào https://vercel.com/signup, chọn **Continue with GitHub**, rồi chọn gói **Hobby**. Không cần thẻ.
 
-Script [hf_space.py](hf_space.py):
-- Tạo Space loại Docker, chế độ public. Trình duyệt chỉ gọi được Space public.
-- Upload khoảng 36 MB, gồm `Dockerfile`, `src/`, `requirements-api.txt` và chỉ mục `data/index/`.
-- **Không** upload `.env` hay bất kỳ key nào.
+## Bước 2: Project API
 
-Muốn xem trước những file sẽ được đẩy lên thì thêm `--dry-run`.
+1. Trên Vercel, chọn **Add New… › Project**, rồi **Import** repo `au-visa-tax-rag`.
+2. Ô **Project Name** điền `au-visa-tax-rag-api`.
+3. **Framework Preset** chọn **Other**.
+4. **Root Directory** để `./` (gốc repo). Vercel tự đọc [vercel.json](../vercel.json) và [requirements.txt](../requirements.txt).
+5. Mở mục **Environment Variables**, thêm các key LLM. Phần Value chép từ file `.env` trên máy bạn:
 
-## Bước 3: Thêm key LLM vào Space
+   | Key | Bắt buộc? |
+   |---|---|
+   | `MISTRAL_API_KEY` | **Có**: cần cho embedding câu hỏi |
+   | `GEMINI_API_KEY` | nên có (model trả lời chính) |
+   | `GROQ_API_KEY` | nên có (dự phòng) |
+   | `OPENROUTER_API_KEY` | nên có |
 
-1. Mở `https://huggingface.co/spaces/<hf-user>/au-visa-tax-rag` › **Settings** › **Variables and secrets** › **New secret**.
-2. Thêm từng key, phần Value chép từ file `.env`:
-   - `GEMINI_API_KEY`
-   - `GROQ_API_KEY`
-   - `MISTRAL_API_KEY`
-   - `OPENROUTER_API_KEY`
+6. Bấm **Deploy** và đợi khoảng 1–2 phút. Khi xong, Vercel cho link dạng `https://au-visa-tax-rag-api.vercel.app`.
+7. Mở `https://au-visa-tax-rag-api.vercel.app/health` để kiểm tra:
+   - `"embedding_model": "mistral-embed"`
+   - `llm_chain` không rỗng
 
-   Phải chọn loại **Secret**, không chọn **Variable**, vì secret không ai xem được.
-3. Space tự khởi động lại. Lần build đầu mất khoảng 10–15 phút, vì phải cài torch và tải bge-m3. Theo dõi ở tab **Logs**, chờ đến khi trạng thái là **Running**.
-4. Kiểm tra API: mở `https://<hf-user>-au-visa-tax-rag.hf.space/health`. Nếu `llm_chain` không rỗng là xong.
+   Nếu đúng như vậy là API đã chạy. Ngoài ra, `/docs` là trang thử API.
 
-## Bước 4: Deploy giao diện lên Vercel
+## Bước 3: Project giao diện
 
-1. Đăng ký tại https://vercel.com/signup bằng **Continue with GitHub**, chọn gói **Hobby**. Không cần thẻ.
-2. Bấm **Add New… › Project** › **Import** repo `au-visa-tax-rag`.
-3. Cấu hình project:
-   - **Root Directory**: bấm *Edit* rồi chọn `web`. Bắt buộc, vì code Next.js nằm trong thư mục này.
-   - **Framework Preset**: Next.js. Vercel tự nhận ra.
-   - **Environment Variables**: `NEXT_PUBLIC_API_URL` = `https://<hf-user>-au-visa-tax-rag.hf.space`. Không có dấu `/` ở cuối.
-4. Bấm **Deploy**. Sau khoảng 1 phút, bạn có link dạng `https://au-visa-tax-rag.vercel.app`.
-
-API đã cho phép mọi domain `*.vercel.app` gọi tới (biến `CORS_ORIGIN_REGEX` có sẵn trong image), nên không cần cấu hình gì thêm. Nếu sau này dùng tên miền riêng, vào Space › Settings › **New variable** và đặt `CORS_ORIGINS` = `https://ten-mien-cua-ban.com`.
+1. Lại chọn **Add New… › Project**, rồi **Import** cùng repo `au-visa-tax-rag` một lần nữa.
+2. Ô **Project Name** điền `au-visa-tax-rag`. Tên này sẽ thành link demo.
+3. **Root Directory**: bấm **Edit**, rồi chọn thư mục `web`. **Framework Preset** sẽ tự nhận Next.js.
+4. **Environment Variables**: thêm `NEXT_PUBLIC_API_URL` = `https://au-visa-tax-rag-api.vercel.app`. Lấy đúng link API ở bước 2, không có dấu `/` ở cuối.
+5. Bấm **Deploy**. Link demo sẽ có dạng `https://au-visa-tax-rag.vercel.app`.
 
 ## Cập nhật về sau
 
 | Thay đổi | Làm |
 |---|---|
-| Code giao diện (`web/`) | Push lên `main`. Vercel tự build và deploy lại. |
-| Code API, chỉ mục mới | Chạy lại lệnh ở bước 2. Space tự build lại. |
-| Đổi key LLM | Sửa secret trong Space › Settings. Space tự khởi động lại. |
-| Đổi URL API | Sửa `NEXT_PUBLIC_API_URL` trên Vercel, rồi vào **Deployments › Redeploy**. Biến này được gắn vào lúc build, nên phải build lại mới có hiệu lực. |
+| Bất kỳ code nào | `git push` lên `main`. **Cả 2 project tự deploy lại.** |
+| Chỉ mục mới (sau khi tải lại tài liệu) | Build lại index bge-m3 trên máy, rồi chạy `EMBEDDING_BACKEND=mistral python -m src.retrieval.build_index --skip-chunk --force` (khoảng 6 phút), commit thư mục `data/index_mistral/`, rồi push. |
+| Đổi key LLM | Vercel › project api › **Settings › Environment Variables**, rồi vào **Deployments › Redeploy**. |
+| Đổi link API | Sửa `NEXT_PUBLIC_API_URL` ở project web, rồi **Redeploy**. Biến này được gắn vào lúc build. |
 
 ## Giới hạn của gói miễn phí
 
-- **Space ngủ sau 48 giờ không dùng.** Giao diện tự chờ tối đa 5 phút, đồng thời hiện thông báo. Trước khi demo, bạn mở link một lần cho Space thức dậy.
-- **Chạy trên CPU**, nên mỗi câu mất khoảng 5–20 giây, phần lớn là thời gian chờ LLM.
-- **Giới hạn số câu hỏi:** API cho tối đa 300 câu/ngày và 10 câu/phút. Đổi bằng biến `MAX_ASKS_PER_DAY` và `MAX_ASKS_PER_MINUTE` trong Space.
-- **Gói Vercel Hobby chỉ dùng cho mục đích phi thương mại.** Dự án cá nhân, portfolio thì phù hợp.
+- **Khởi động lạnh:** khi lâu không có ai dùng, request đầu tiên mất thêm khoảng 2 giây để nạp index (khoảng 35 MB). Không phải chờ 1–2 phút như Space hay Render.
+- **Mỗi câu hỏi gọi Mistral embedding một lần.** Nếu Mistral lỗi hoặc hết lượt, API vẫn trả lời bằng tìm kiếm từ khoá BM25 (kém hơn), không báo lỗi.
+- **Mỗi request tối đa 120 giây** (`maxDuration` trong `vercel.json`).
+- Gói Hobby chỉ dùng cho mục đích **phi thương mại**. Dự án cá nhân hay portfolio đều phù hợp.
 
-## Phương án AWS (không dùng)
+## Phương án khác (không dùng)
 
-Phần [AWS.md](AWS.md), cùng [bootstrap.yml](bootstrap.yml), [service.yml](service.yml) và workflow [deploy-aws.yml](../.github/workflows/deploy-aws.yml), là phương án ECS Express Mode đã viết ở lần thử đầu của Giai đoạn 7. Phương án này bị bỏ vì tốn khoảng $85/tháng nếu chạy 24/7 và cần tài khoản trả phí. Các file vẫn được giữ lại để tham khảo, và chưa từng chạy thật.
+- **Hugging Face Docker Space** ([hf_space.py](hf_space.py)): chạy được bge-m3 và reranker trên 16 GB RAM, nhưng từ năm 2026 cần gói PRO ($9/tháng).
+- **AWS ECS Express Mode** ([AWS.md](AWS.md)): khoảng $85/tháng nếu chạy 24/7. Chưa từng chạy thật.

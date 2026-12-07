@@ -1,0 +1,15 @@
+# Everything for local development: API with bge-m3 + reranker, UI, data collection, evaluation.
+# GPU (NVIDIA): pip install torch --index-url https://download.pytorch.org/whl/cu126 trước
+torch
+-r requirements-api.txt
+-r requirements-ui.txt
+
+# Ingest (Giai đoạn 1)
+beautifulsoup4==4.15.0
+trafilatura==2.3.1
+pymupdf==2.1
+
+# Eval (Giai đoạn 4). Lưu ý: ragas kéo theo langchain-openai, yêu cầu openai<2
+# (vì vậy openai được ghim 1.109.1 ở requirements-api.txt).
+ragas==0.4.4
+pandas==3.1.1

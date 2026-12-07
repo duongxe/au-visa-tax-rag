@@ -21,8 +21,9 @@ import os
 from functools import lru_cache
 
 from .bm25 import bm25_search
+from .config import EMBEDDING_BACKEND, ON_SERVERLESS
 from .rerank import rerank
-from .search import search
+from .search import search_many
 
 log = logging.getLogger(__name__)
 
@@ -43,9 +44,11 @@ RERANK_CANDIDATES = 30
 MODES = ("vector", "hybrid", "hybrid_rerank")
 # RERANK_ENABLED=0 (small cloud instances, image built without the reranker):
 # hybrid_rerank requests fall back to hybrid instead of loading the model.
-RERANK_ENABLED = os.getenv("RERANK_ENABLED", "1").lower() not in ("0", "false", "no")
+RERANK_ENABLED = os.getenv("RERANK_ENABLED", "0" if ON_SERVERLESS else "1").lower() not in ("0", "false", "no")
 ENABLED_MODES = MODES if RERANK_ENABLED else tuple(m for m in MODES if m != "hybrid_rerank")
-DEFAULT_MODE = os.getenv("RETRIEVAL_MODE", "hybrid_rerank")
+# mistral-embed: vector alone beat hybrid on the evaluation set (MRR@10 0.804 vs 0.695,
+# eval/runs/retrieval_compare_mistral.md), so it is the default for that backend.
+DEFAULT_MODE = os.getenv("RETRIEVAL_MODE", "vector" if EMBEDDING_BACKEND == "mistral" else "hybrid_rerank")
 if DEFAULT_MODE not in ENABLED_MODES:
     DEFAULT_MODE = "hybrid"
 
@@ -84,7 +87,13 @@ def first_stage(queries: list[str], mode: str, n: int) -> list[dict]:
     """
     from ..generation.prompt import detect_lang
 
-    lists = [search(q, CANDIDATES_PER_QUERY) for q in queries]
+    try:
+        lists = search_many(queries, CANDIDATES_PER_QUERY)
+    except Exception as e:
+        # Embedding API (Mistral/Gemini): quota or network error. Keyword search alone
+        # is still a usable answer (in every mode); with the local model this does not happen.
+        log.warning("dense search failed, BM25 only: %s", " ".join(str(e).split())[:160])
+        return rrf([bm25_search(q, CANDIDATES_PER_QUERY) for q in queries], n)
     if mode != "vector":
         lists += [bm25_search(q, CANDIDATES_PER_QUERY) for q in queries if detect_lang(q) == "en"]
     return rrf(lists, n)

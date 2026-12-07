@@ -86,7 +86,7 @@ Kết quả đánh giá chi tiết: [eval/results.md](eval/results.md).
 - **Cách sửa**: tách môi trường đánh giá (requirements-eval.txt) khỏi môi trường chạy app, hoặc ghim phiên bản (`pip freeze`) trước khi deploy (Giai đoạn 6-7).
 
 ### 9. ~~`requirements.txt` chưa ghim phiên bản~~ (Giai đoạn 6: đã ghim trong `requirements-api.txt`, `requirements-ui.txt`)
-- `torch` vẫn không ghim trong `requirements.txt` vì bản GPU/CPU cài khác nhau; Dockerfile ghim `torch==2.14.1` bản CPU.
+- `torch` vẫn không ghim trong `requirements-dev.txt` vì bản GPU/CPU cài khác nhau; Dockerfile ghim `torch==2.14.1` bản CPU.
 
 ### 9c. Docker image chưa được build thử (Giai đoạn 6)
 - **Hiện tượng**: máy phát triển chưa cài Docker, nên `Dockerfile`, `Dockerfile.ui`, `docker-compose.yml` mới được viết, chưa chạy. API và giao diện đã chạy thử trực tiếp bằng `uvicorn` và `streamlit`.
@@ -97,23 +97,32 @@ Kết quả đánh giá chi tiết: [eval/results.md](eval/results.md).
 - **Hiện tượng**: thử API lúc Gemini hết lượt, câu hỏi về giờ làm thêm visa 500 mất 51 giây (trả lời bằng Groq). Khi Groq cũng hết lượt, API trả 503 sau khoảng 20–30 giây. Giao diện chờ tối đa 180 giây.
 - **Cách sửa**: ghi log thời gian của từng bước trong chuỗi dự phòng để xem bị chậm ở đâu; khi gặp lỗi hết lượt (429 quota) thì tạm bỏ qua cả nhà cung cấp đó (mọi model Gemini) thay vì thử từng model.
 
-## Deploy Hugging Face + Vercel (Giai đoạn 7)
+## Deploy Vercel (Giai đoạn 7)
 
-### 13. Chưa deploy thật lên Hugging Face và Vercel
-- **Hiện tượng**: đã chạy thử giao diện Next.js (`web/`) với API trên máy (có CORS): hỏi đáp, trích nguồn, khung tuỳ chọn, chế độ tối, màn hình điện thoại, trạng thái "đang khởi động" đều chạy đúng. `deploy/hf_space.py --dry-run` tạo đúng Dockerfile và danh sách file. Nhưng chưa build image trên Hugging Face, vì Dockerfile chưa từng được build (xem 9c).
-- **Cần kiểm tra lần đầu**:
-  - Có wheel `torch==2.14.1` bản CPU cho Python 3.13 không.
-  - Space chạy với user uid 1000 có ghi được vào `/app/.hf` không.
-  - Thời gian khởi động và RAM thực tế.
-- **Cách sửa**: xem tab **Logs** của Space.
+### 13. Chưa deploy thật lên Vercel
+- **Đã kiểm tra trên máy:**
+  - Cài `requirements.txt` vào một venv sạch (không torch, khoảng 240 MB).
+  - Chạy API qua `api/index.py` với `VERCEL=1`: khởi động 1,9 giây, dùng 164 MB RAM, trả lời câu visa 500 và câu working holiday đúng, có nguồn.
+  - CORS hoạt động đúng.
+  - Giao diện Next.js gọi API này chạy tốt.
+- **Chưa biết**: Vercel có nhận đúng `vercel.json` hay không (rewrite mọi đường dẫn về `api/index`, `excludeFiles`, Python 3.13 theo `.python-version`), và kích thước gói hàm thực tế. Giới hạn là 500 MB.
+- **Cách sửa**: xem log build của Vercel. Nếu Vercel tự nhận preset FastAPI, chọn lại **Other**.
 
-### 13b. Space miễn phí ngủ sau 48 giờ
-- **Hiện tượng**: lần mở đầu sau khi Space ngủ phải chờ khoảng 1–2 phút (khởi động container và nạp bge-m3). Giao diện tự gọi lại `/health` mỗi 8 giây, tối đa 5 phút, và hiện thông báo trong lúc chờ.
-- **Cách sửa**: mở link trước khi demo. Hoặc nâng cấp phần cứng trả phí để Space không bao giờ ngủ (không cần cho portfolio).
+### 13b. Bản cloud tìm kiếm kém hơn bản trên máy
+- **Hiện tượng**: mistral-embed ở chế độ vector có MRR@10 0,804 và hit@1 27/42, so với 0,880 và 33/42 của bge-m3 + rerank. hit@5 vẫn đạt 42/42, nên câu trả lời ít bị ảnh hưởng. Riêng chế độ hybrid với mistral-embed lại kém hơn (0,695), có lẽ BM25 kéo sai thứ tự khi vector dense yếu hơn. Chưa tìm hiểu kỹ.
+- **Cách sửa**: thử đổi trọng số giữa dense và BM25 trong RRF, hoặc thử model embedding khác có gói miễn phí (Jina, Cohere).
 
-### 13c. API cho mọi trang `*.vercel.app` gọi tới
-- **Hiện tượng**: `CORS_ORIGIN_REGEX` cho phép mọi domain dạng `https://<tên>.vercel.app`, để link preview của Vercel cũng gọi được API. API vốn công khai (ai cũng gọi được bằng curl), nên điều này không mở thêm quyền gì, nhưng trang Vercel của người khác cũng có thể dùng chung lượt hỏi của bạn.
-- **Cách sửa**: đặt `CORS_ORIGINS` đúng domain của bạn và xoá biến `CORS_ORIGIN_REGEX` (đặt thành chuỗi rỗng trong Space Variables).
+### 13c. Phụ thuộc vào Mistral cho mỗi câu hỏi
+- **Hiện tượng**: mỗi câu hỏi gọi `mistral-embed` một lần. Nếu Mistral lỗi, hết lượt hoặc key sai, API chuyển sang chỉ tìm theo từ khoá BM25 (log ghi `dense search failed, BM25 only`). Kết quả vẫn có, nhưng câu hỏi tiếng Việt sẽ kém hơn vì BM25 chỉ khớp tiếng Anh.
+- **Lưu ý**: tài khoản Mistral miễn phí từng báo 429 với `mistral-medium` và `mistral-small`, nhưng `mistral-embed` chạy được (đã thử ngày 2026-12-07).
+
+### 13d. API cho mọi trang `*.vercel.app` gọi tới
+- **Hiện tượng**: mặc định trên Vercel, `CORS_ORIGIN_REGEX` cho phép mọi domain dạng `https://<tên>.vercel.app`, để cả link preview cũng gọi được API. API vốn công khai (ai cũng gọi được bằng curl), nhưng trang Vercel của người khác cũng có thể dùng chung lượt hỏi của bạn.
+- **Cách sửa**: đặt `CORS_ORIGINS` đúng domain của bạn và đặt `CORS_ORIGIN_REGEX` thành chuỗi rỗng trong Environment Variables của project api.
+
+### 13e. Ngày dữ liệu hiển thị là ngày build index
+- **Hiện tượng**: giao diện ghi "tải ngày 2026-12-07" (ngày build index Mistral), trong khi tài liệu được tải về ngày 2026-11-22.
+- **Cách sửa**: lưu riêng ngày tải tài liệu vào `meta.json`.
 
 ## Deploy AWS (thử ở Giai đoạn 7, không dùng)
 

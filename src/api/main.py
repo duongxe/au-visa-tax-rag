@@ -28,8 +28,9 @@ _models_lock = threading.Lock()
 
 # Public deployments: cap /ask calls so a crawler cannot burn the free LLM quotas
 # (or the cloud bill). 0 = unlimited (local default).
-MAX_ASKS_PER_DAY = int(os.getenv("MAX_ASKS_PER_DAY", "0"))
-MAX_ASKS_PER_MINUTE = int(os.getenv("MAX_ASKS_PER_MINUTE", "0"))
+ON_SERVERLESS = bool(os.getenv("VERCEL"))  # public demo defaults on Vercel
+MAX_ASKS_PER_DAY = int(os.getenv("MAX_ASKS_PER_DAY", "300" if ON_SERVERLESS else "0"))
+MAX_ASKS_PER_MINUTE = int(os.getenv("MAX_ASKS_PER_MINUTE", "10" if ON_SERVERLESS else "0"))
 _calls: list[float] = []
 _calls_lock = threading.Lock()
 
@@ -53,8 +54,11 @@ async def lifespan(app: FastAPI):
     from ..retrieval.query import DEFAULT_MODE, retrieve
 
     t0 = time.time()
-    retrieve("warm up", 1, use_rewrite=False, mode=DEFAULT_MODE)
-    log.info("retrieval ready (%s) in %.1fs", DEFAULT_MODE, time.time() - t0)
+    try:
+        retrieve("warm up", 1, use_rewrite=False, mode=DEFAULT_MODE)
+        log.info("retrieval ready (%s) in %.1fs", DEFAULT_MODE, time.time() - t0)
+    except Exception as e:  # e.g. no GEMINI_API_KEY yet: keep /health up, fail on /ask
+        log.error("warm-up failed (%s): %s", DEFAULT_MODE, " ".join(str(e).split())[:200])
     yield
 
 
@@ -71,7 +75,9 @@ app = FastAPI(
 # allow its origin. CORS_ORIGINS="https://my-app.vercel.app,http://localhost:3000";
 # empty = no cross-origin access (Streamlit calls from its server, so it needs none).
 _origins = [o.strip() for o in os.getenv("CORS_ORIGINS", "").split(",") if o.strip()]
-_origin_regex = os.getenv("CORS_ORIGIN_REGEX") or None
+# Default on Vercel: any https://<name>.vercel.app (the frontend and its previews).
+_origin_regex = os.getenv("CORS_ORIGIN_REGEX",
+                          r"https://[a-z0-9-]+\.vercel\.app" if ON_SERVERLESS else "") or None
 if _origins or _origin_regex:
     app.add_middleware(CORSMiddleware, allow_origins=_origins, allow_methods=["GET", "POST"],
                        allow_headers=["Content-Type"],

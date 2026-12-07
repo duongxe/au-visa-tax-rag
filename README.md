@@ -17,7 +17,7 @@ Trợ lý hỏi đáp (RAG) về **visa, thuế và quyền lợi lao động t�
 | 4 | Bộ 50 câu hỏi + RAGAS | ✅ |
 | 5 | Hybrid BM25 + RRF + reranker | ✅ |
 | 6 | FastAPI + Streamlit + Docker | ✅ (chưa build thử image) |
-| 7 | Deploy miễn phí: Hugging Face Spaces (API) + Vercel (Next.js) | ✅ (đã chạy trên máy, chưa đẩy lên) |
+| 7 | Deploy miễn phí trên Vercel: API serverless (Mistral embedding) + Next.js | ✅ (đã chạy thử trên máy, chưa đẩy lên Vercel) |
 | 8 | Hoàn thiện README, demo | ⬜ |
 
 ## Cấu trúc
@@ -27,12 +27,14 @@ data/raw/          # HTML/PDF tải về (không commit)
 data/processed/    # JSON đã làm sạch + metadata
 src/ingest/        # tải và làm sạch tài liệu
 src/retrieval/     # chunking, embedding, FAISS, BM25, rerank
-data/index/        # chunks.jsonl + faiss.index (build lại được, không commit)
+data/index/        # chunks.jsonl + faiss.index bge-m3 (build lại được, không commit)
+data/index_mistral/ # index mistral-embed cho bản cloud (có commit)
 src/generation/    # prompt + gọi Gemini, trích nguồn [n]
 src/api/           # FastAPI (/ask)
 app/               # Streamlit UI (chạy local)
 web/               # giao diện Next.js (deploy lên Vercel)
-deploy/            # đẩy API lên Hugging Face Space + hướng dẫn; phương án AWS (không dùng)
+api/               # điểm vào Vercel cho API (vercel.json)
+deploy/            # hướng dẫn deploy Vercel; phương án Hugging Face / AWS (không dùng)
 .github/workflows/ # workflow deploy AWS (không dùng)
 eval/              # câu hỏi test + script RAGAS, results.md
 sources.csv        # danh sách nguồn: url, tiêu đề, ngày tải
@@ -187,37 +189,54 @@ docker compose up --build
 
 - [Dockerfile](Dockerfile) (API) dùng torch bản CPU. bge-m3 và bge-reranker-v2-m3 được tải sẵn lúc build (chỉ file safetensors), nên khi chạy không cần mạng tới Hugging Face. Chỉ mục `data/index/` được đóng vào image; container chạy bằng user thường và có healthcheck. Image khoảng 6 GB, chủ yếu là model.
 - [Dockerfile.ui](Dockerfile.ui) chỉ có Streamlit + requests.
-- Thư viện tách ra: [requirements-api.txt](requirements-api.txt) và [requirements-ui.txt](requirements-ui.txt) đã ghim phiên bản; [requirements.txt](requirements.txt) gồm cả hai cộng thêm phần tải dữ liệu và đánh giá.
+- Thư viện tách ra: [requirements-api.txt](requirements-api.txt) và [requirements-ui.txt](requirements-ui.txt) đã ghim phiên bản; [requirements-dev.txt](requirements-dev.txt) gồm cả hai cộng thêm phần tải dữ liệu và đánh giá; [requirements.txt](requirements.txt) là bản nhẹ cho API serverless trên Vercel (không có torch).
 
 **Chạy local (không Docker):**
 
 ```bash
 python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
-pip install -r requirements.txt
+pip install -r requirements-dev.txt
 uvicorn src.api.main:app --port 8000
 streamlit run app/streamlit_app.py                  # API_URL=http://localhost:8000 (mặc định)
 ```
 
 ## Deploy miễn phí (Giai đoạn 7)
 
-Bản demo chạy hoàn toàn trên gói miễn phí, không cần thẻ: **API trên Hugging Face Spaces**, **giao diện Next.js trên Vercel**. Hướng dẫn từng bước nằm trong [deploy/README.md](deploy/README.md).
+Bản demo chạy hoàn toàn trên gói **Hobby miễn phí của Vercel**, không cần thẻ. Cùng một repo được import thành 2 project: **API** (FastAPI, một hàm Python serverless) và **giao diện** (Next.js). Hướng dẫn từng bước nằm trong [deploy/README.md](deploy/README.md).
 
 ```
-Trình duyệt ─▶ Vercel (web/, Next.js) ─fetch─▶ Hugging Face Space (Docker, CPU 2 vCPU / 16 GB)
-                                                FastAPI + bge-m3 + FAISS + BM25 ─▶ chuỗi LLM dự phòng
+Trình duyệt ─▶ Vercel "web" (web/, Next.js) ─fetch─▶ Vercel "api" (api/index.py → FastAPI)
+                                                     FAISS + Mistral embedding ─▶ chuỗi LLM dự phòng
 ```
 
-- **API**: [deploy/hf_space.py](deploy/hf_space.py) gom `Dockerfile`, `src/`, `data/index/` rồi đẩy lên một Docker Space. Hugging Face tự build image, nên máy không cần Docker. Key LLM nằm trong mục Secrets của Space, không vào image hay git.
-- **Giao diện** ([web/](web)): Next.js 16, trang tĩnh. Trình duyệt gọi thẳng API (API bật CORS qua `CORS_ORIGINS` / `CORS_ORIGIN_REGEX`), nên không bị giới hạn thời gian chạy hàm của Vercel. Các tính năng:
+- **Không cần torch trên cloud.** bge-m3 cần khoảng 3 GB RAM, mà các nền tảng miễn phí không có chừng đó; Hugging Face thì bắt mua PRO. Vì vậy embedding được tách thành nhiều backend (`EMBEDDING_BACKEND`):
+  - `local`: bge-m3 trên máy, như cũ.
+  - `mistral`: API `mistral-embed`, index riêng ở [data/index_mistral/](data/index_mistral) (commit kèm repo, khoảng 35 MB).
+
+  API bản cloud chỉ cần [requirements.txt](requirements.txt) (không có torch). Lúc chạy thử trên máy, nó dùng khoảng 165 MB RAM và khởi động trong 2 giây.
+- **Chất lượng tìm kiếm trên 42 câu:**
+
+  | Embedding | Chế độ | hit@1 | hit@5 | MRR@10 |
+  |---|---|---|---|---|
+  | bge-m3 (trên máy) | hybrid + rerank | 33/42 | 41/42 | 0,880 |
+  | mistral-embed (cloud) | vector | 27/42 | 42/42 | 0,804 |
+  | mistral-embed | hybrid | 23/42 | 39/42 | 0,695 |
+
+  Với mistral-embed, chạy riêng vector tốt hơn khi trộn thêm BM25, nên bản cloud dùng `vector` ([chi tiết](eval/runs/retrieval_compare_mistral.md)). Gemini embedding cũng đã được thử, nhưng gói miễn phí chỉ cho 1.000 đoạn văn/ngày, không đủ để index 5.564 đoạn.
+- **Khi chạy trên Vercel**, API tự dùng các mặc định cho bản demo công khai (`VERCEL=1`):
+  - Mistral embedding, không dùng reranker.
+  - Giới hạn 300 câu/ngày và 10 câu/phút.
+  - Cho phép mọi trang `*.vercel.app` gọi tới (CORS).
+  - Nếu API embedding lỗi, tự chuyển sang tìm kiếm từ khoá BM25.
+- **Giao diện** ([web/](web)): Next.js 16, trang tĩnh. Trình duyệt gọi thẳng API.
   - Câu trả lời dạng markdown, các số `[n]` bấm được để mở trang nguồn.
-  - Nguồn có thể mở rộng để xem đoạn trích.
-  - Tuỳ chọn cách tìm kiếm, `top_k`, bật/tắt viết lại câu hỏi.
+  - Nguồn mở rộng được để xem đoạn trích.
+  - Có tuỳ chọn cách tìm kiếm và `top_k`.
   - Hỗ trợ chế độ tối và màn hình điện thoại.
-  - Tự chờ khi Space đang thức dậy.
-- **Bản cloud** chạy chế độ `hybrid`, không có reranker (`WITH_RERANKER=0`). Trên 2 vCPU, reranker làm mỗi câu chậm thêm vài chục giây, trong khi `hybrid` vẫn đạt hit@5 42/42 (MRR@10 0,848 so với 0,880 khi có rerank).
-- **Giới hạn**: 300 câu/ngày và 10 câu/phút (`MAX_ASKS_PER_DAY`, `MAX_ASKS_PER_MINUTE`), để không ai dùng hết quota LLM miễn phí.
 
-Kế hoạch ban đầu là AWS App Runner, nhưng dịch vụ này đã ngừng nhận khách hàng mới từ 30/4/2026. Phương án thay thế là ECS Express Mode ([deploy/AWS.md](deploy/AWS.md)): đã viết xong (CloudFormation, workflow GitHub Actions, OIDC) nhưng bỏ vì tốn khoảng $85/tháng. Phần này giữ lại để tham khảo.
+**Các phương án đã thử và bỏ:**
+- **AWS:** App Runner đã ngừng nhận khách hàng mới từ 30/4/2026. ECS Express Mode ([deploy/AWS.md](deploy/AWS.md)) đã viết xong nhưng tốn khoảng $85/tháng.
+- **Hugging Face Docker Space** ([deploy/hf_space.py](deploy/hf_space.py)): chạy được bge-m3, nhưng cần gói PRO ($9/tháng).
 
 **Chạy giao diện Next.js trên máy:**
 

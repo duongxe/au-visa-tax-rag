@@ -27,10 +27,17 @@ def load_index():
     return index, chunks
 
 
-def search(query: str, k: int = 5) -> list[dict]:
+def search_many(queries: list[str], k: int = 5) -> list[list[dict]]:
+    """One ranked list per query; the queries are embedded in a single batch
+    (one API call with the Gemini backend)."""
     index, chunks = load_index()
-    scores, ids = index.search(encode([query]), k)
-    return [{**chunks[i], "score": float(s)} for s, i in zip(scores[0], ids[0]) if i >= 0]
+    scores, ids = index.search(encode(queries), k)
+    return [[{**chunks[i], "score": float(s)} for s, i in zip(row_s, row_i) if i >= 0]
+            for row_s, row_i in zip(scores, ids)]
+
+
+def search(query: str, k: int = 5) -> list[dict]:
+    return search_many([query], k)[0]
 
 
 def main() -> None:
