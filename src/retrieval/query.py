@@ -48,9 +48,11 @@ RERANK_ENABLED = os.getenv("RERANK_ENABLED", "0" if ON_SERVERLESS else "1").lowe
 ENABLED_MODES = MODES if RERANK_ENABLED else tuple(m for m in MODES if m != "hybrid_rerank")
 # mistral-embed: vector alone beat hybrid on the evaluation set (MRR@10 0.804 vs 0.695,
 # eval/runs/retrieval_compare_mistral.md), so it is the default for that backend.
-DEFAULT_MODE = os.getenv("RETRIEVAL_MODE", "vector" if EMBEDDING_BACKEND == "mistral" else "hybrid_rerank")
+_BACKEND_DEFAULT_MODE = "vector" if EMBEDDING_BACKEND == "mistral" else "hybrid_rerank"
+DEFAULT_MODE = os.getenv("RETRIEVAL_MODE", _BACKEND_DEFAULT_MODE)
 if DEFAULT_MODE not in ENABLED_MODES:
-    DEFAULT_MODE = "hybrid"
+    # e.g. RETRIEVAL_MODE=hybrid_rerank copied from a local .env to a deploy without the reranker
+    DEFAULT_MODE = _BACKEND_DEFAULT_MODE if _BACKEND_DEFAULT_MODE in ENABLED_MODES else "hybrid"
 
 
 @lru_cache(maxsize=512)
