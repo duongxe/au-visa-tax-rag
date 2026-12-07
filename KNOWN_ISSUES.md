@@ -78,6 +78,10 @@ Kết quả đánh giá chi tiết: [eval/results.md](eval/results.md).
 - **Hiện tượng**: sai chính tả ("siêuannuation"), sai nội dung, hỏi tiếng Việt lại trả lời tiếng Anh.
 - **Đã làm**: chỉ đặt `low` cho `gpt-oss-20b` (dùng để viết lại câu hỏi).
 
+### 7b. ~~Câu trả lời của Gemini bị cắt giữa chừng, mất nguồn~~ (đã sửa ở Giai đoạn 8)
+- **Hiện tượng**: trên bản demo, câu "Rời Úc rồi thì rút tiền super như thế nào?" dừng ở "...được chủ lao động đóng super [2" và không có nguồn nào. Gemini 3.5 Flash là model có bước suy nghĩ; token suy nghĩ bị tính vào `max_output_tokens=2048`, nên khi suy nghĩ dài thì phần trả lời bị cắt. Câu bị cắt thì trích dẫn `[n]` không đọc được, nên mất luôn phần nguồn.
+- **Đã sửa** ([llm.py](src/generation/llm.py)): Gemini được dùng tới 8.192 token đầu ra. Câu trả lời bị cắt (`finish_reason` MAX_TOKENS / `length` / `max_tokens`) được coi là lỗi, nên chuỗi chuyển sang model tiếp theo, và model đó không bị tạm khoá. Thử lại 3 lần: câu trả lời đầy đủ, có 3–5 nguồn.
+
 ## Môi trường / thư viện
 
 ### 8. Cài RAGAS đã hạ phiên bản `openai` từ 3.57.0 xuống 1.109.1

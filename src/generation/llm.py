@@ -93,6 +93,14 @@ PROVIDERS: dict[str, tuple[tuple[str, ...], str | None]] = {
 
 TEMPERATURE = 0.1
 MAX_OUTPUT_TOKENS = 2048
+# Gemini 2.5+/3.x "thinking" models count their thinking tokens against
+# max_output_tokens: with 2048 a long think left the answer cut mid-sentence
+# (and its [n] citations unparsable). Give them room; answers stay short anyway.
+GEMINI_MAX_OUTPUT_TOKENS = 8192
+
+
+class TruncatedOutput(RuntimeError):
+    """The model hit its output-token limit: the answer is incomplete."""
 TIMEOUT_S = float(os.getenv("LLM_TIMEOUT_S", "45"))  # per provider call
 # Stop trying further steps once a generate() call has run this long (0 = no limit).
 # On AWS the load balancer drops a request after 60 s of silence, so a slow chain
@@ -159,11 +167,16 @@ def _call(provider: str, model: str, system: str, prompt: str) -> str:
         from google.genai import types
 
         resp = client.models.generate_content(model=model, contents=prompt, config=types.GenerateContentConfig(
-            system_instruction=system, temperature=TEMPERATURE, max_output_tokens=MAX_OUTPUT_TOKENS))
+            system_instruction=system, temperature=TEMPERATURE, max_output_tokens=GEMINI_MAX_OUTPUT_TOKENS))
+        reason = resp.candidates[0].finish_reason if resp.candidates else None
+        if reason == types.FinishReason.MAX_TOKENS:
+            raise TruncatedOutput(f"{model}: output cut at max_output_tokens")
         return resp.text or ""
     if provider == "anthropic":
         resp = client.messages.create(model=model, max_tokens=MAX_OUTPUT_TOKENS, system=system,
                                       messages=[{"role": "user", "content": prompt}])
+        if resp.stop_reason == "max_tokens":
+            raise TruncatedOutput(f"{model}: output cut at max_tokens")
         return "".join(b.text for b in resp.content if b.type == "text")
     kwargs = {}
     if provider != "openai":
@@ -182,6 +195,8 @@ def _call(provider: str, model: str, system: str, prompt: str) -> str:
         messages=[{"role": "system", "content": system}, {"role": "user", "content": prompt}],
         **kwargs,
     )
+    if resp.choices[0].finish_reason == "length":
+        raise TruncatedOutput(f"{model}: output cut at max_tokens")
     return resp.choices[0].message.content or ""
 
 
@@ -190,6 +205,8 @@ ACCOUNT_HINTS = ("quota", "credit", "billing", "balance", "insufficient", "api k
 
 
 def _cooldown_for(err: Exception) -> int:
+    if isinstance(err, TruncatedOutput):
+        return 0  # about this answer, not the provider: keep the model for the next question
     code = getattr(err, "code", None) or getattr(err, "status_code", None)
     msg = str(err).lower()
     if code in (401, 402, 403) or any(h in msg for h in ACCOUNT_HINTS):
