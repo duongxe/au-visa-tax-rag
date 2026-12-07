@@ -99,7 +99,9 @@ Kết quả đánh giá chi tiết: [eval/results.md](eval/results.md).
 
 ## Deploy Vercel (Giai đoạn 7)
 
-### 13. Chưa deploy thật lên Vercel
+### 13. ~~Chưa deploy thật lên Vercel~~ (đã chạy ngày 2026-12-07)
+- **Kết quả**: đã deploy lên https://au-visa-tax-rag.vercel.app, build trong 35 giây. `/api/health` trả về đúng (`mistral-embed`, chế độ vector, chuỗi LLM đầy đủ). Câu "Bố mẹ tôi muốn sang Úc thăm tôi thì xin visa gì?" được trả lời đúng là Visitor visa (subclass 600), có 2 nguồn, mất 11,4 giây (gemini-3.5-flash).
+- **Ghi chú trước khi deploy** (giữ lại để tham khảo):
 - **Đã kiểm tra trên máy:**
   - Cài `requirements.txt` vào một venv sạch (không torch, khoảng 240 MB).
   - Chạy API qua `api/index.py` với `VERCEL=1`: khởi động 1,9 giây, dùng 164 MB RAM, trả lời câu visa 500 và câu working holiday đúng, có nguồn.

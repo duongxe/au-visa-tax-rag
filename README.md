@@ -2,6 +2,8 @@
 
 Trợ lý hỏi đáp (RAG) về **visa, thuế và quyền lợi lao động tại Úc**, hỏi được bằng tiếng Việt lẫn tiếng Anh, trả lời có trích nguồn từ tài liệu chính phủ (homeaffairs.gov.au, ato.gov.au, fairwork.gov.au).
 
+**Demo:** https://au-visa-tax-rag.vercel.app (API: [/api/docs](https://au-visa-tax-rag.vercel.app/api/docs))
+
 > ⚠️ **Không phải tư vấn di trú, thuế hay pháp lý.** Thông tin có thể đã cũ. Hãy kiểm tra lại trên trang chính thức hoặc hỏi registered migration agent / tax agent.
 
 > 📅 Dữ liệu tính đến ngày: **22/11/2026** (ngày tải từng tài liệu ghi trong `sources.csv`)
@@ -17,7 +19,7 @@ Trợ lý hỏi đáp (RAG) về **visa, thuế và quyền lợi lao động t�
 | 4 | Bộ 50 câu hỏi + RAGAS | ✅ |
 | 5 | Hybrid BM25 + RRF + reranker | ✅ |
 | 6 | FastAPI + Streamlit + Docker | ✅ (chưa build thử image) |
-| 7 | Deploy miễn phí trên Vercel: API serverless (Mistral embedding) + Next.js | ✅ (đã chạy thử trên máy, chưa đẩy lên Vercel) |
+| 7 | Deploy miễn phí trên Vercel: API serverless (Mistral embedding) + Next.js | ✅ [au-visa-tax-rag.vercel.app](https://au-visa-tax-rag.vercel.app) |
 | 8 | Hoàn thiện README, demo | ⬜ |
 
 ## Cấu trúc
