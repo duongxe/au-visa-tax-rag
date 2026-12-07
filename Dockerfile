@@ -21,7 +21,7 @@ RUN pip install -r requirements-api.txt
 # Models are downloaded at build time so the container starts without internet
 # access to Hugging Face. Only the safetensors weights (no .bin / ONNX copies).
 # WITH_RERANKER=0 leaves the reranker out (-2.2 GB image, ~-2.5 GB RAM); the
-# hybrid_rerank mode then falls back to hybrid (used for the small AWS task).
+# hybrid_rerank mode then falls back to hybrid (used for the free cloud CPU).
 ARG EMBEDDING_MODEL=BAAI/bge-m3
 ARG RERANKER_MODEL=BAAI/bge-reranker-v2-m3
 ARG WITH_RERANKER=1
@@ -34,8 +34,8 @@ ENV EMBEDDING_MODEL=${EMBEDDING_MODEL} RERANKER_MODEL=${RERANKER_MODEL} RERANK_E
 COPY src/ src/
 COPY data/index/ data/index/
 
-# Non-root user.
-RUN useradd --create-home appuser && chown -R appuser /app
+# Non-root user (uid 1000, as Hugging Face Spaces expects).
+RUN useradd --create-home --uid 1000 appuser && chown -R appuser /app
 USER appuser
 
 EXPOSE 8000

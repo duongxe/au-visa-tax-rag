@@ -17,7 +17,7 @@ Trợ lý hỏi đáp (RAG) về **visa, thuế và quyền lợi lao động t�
 | 4 | Bộ 50 câu hỏi + RAGAS | ✅ |
 | 5 | Hybrid BM25 + RRF + reranker | ✅ |
 | 6 | FastAPI + Streamlit + Docker | ✅ (chưa build thử image) |
-| 7 | Deploy AWS (ECS Express Mode, thay App Runner) | ✅ (template + workflow, chưa chạy trên AWS) |
+| 7 | Deploy miễn phí: Hugging Face Spaces (API) + Vercel (Next.js) | ✅ (đã chạy trên máy, chưa đẩy lên) |
 | 8 | Hoàn thiện README, demo | ⬜ |
 
 ## Cấu trúc
@@ -30,9 +30,10 @@ src/retrieval/     # chunking, embedding, FAISS, BM25, rerank
 data/index/        # chunks.jsonl + faiss.index (build lại được, không commit)
 src/generation/    # prompt + gọi Gemini, trích nguồn [n]
 src/api/           # FastAPI (/ask)
-app/               # Streamlit UI
-deploy/            # CloudFormation (AWS ECS Express Mode) + hướng dẫn
-.github/workflows/ # build image + deploy lên AWS
+app/               # Streamlit UI (chạy local)
+web/               # giao diện Next.js (deploy lên Vercel)
+deploy/            # đẩy API lên Hugging Face Space + hướng dẫn; phương án AWS (không dùng)
+.github/workflows/ # workflow deploy AWS (không dùng)
 eval/              # câu hỏi test + script RAGAS, results.md
 sources.csv        # danh sách nguồn: url, tiêu đề, ngày tải
 ```
@@ -197,17 +198,34 @@ uvicorn src.api.main:app --port 8000
 streamlit run app/streamlit_app.py                  # API_URL=http://localhost:8000 (mặc định)
 ```
 
-## Deploy lên AWS (Giai đoạn 7)
+## Deploy miễn phí (Giai đoạn 7)
 
-Kế hoạch ban đầu là App Runner, nhưng dịch vụ này đã ngừng nhận khách hàng mới từ 30/4/2026, nên dự án chuyển sang **Amazon ECS Express Mode**, nền tảng AWS khuyên dùng thay thế. Hướng dẫn từng bước nằm trong [deploy/README.md](deploy/README.md).
+Bản demo chạy hoàn toàn trên gói miễn phí, không cần thẻ: **API trên Hugging Face Spaces**, **giao diện Next.js trên Vercel**. Hướng dẫn từng bước nằm trong [deploy/README.md](deploy/README.md).
 
-- **Cách chạy**: API và giao diện là 2 service Fargate, dùng chung 1 load balancer HTTPS. Express Mode tự tạo load balancer, chứng chỉ và tên miền.
-- **Build**: image được build trên GitHub Actions ([deploy-aws.yml](.github/workflows/deploy-aws.yml)), nên máy không cần Docker. Workflow lấy quyền AWS qua OIDC, không lưu access key. Chỉ mục được tải từ S3 khi build.
-- **Hạ tầng**: viết bằng CloudFormation, gồm [deploy/bootstrap.yml](deploy/bootstrap.yml) (tạo 1 lần: ECR, S3, secret, IAM, budget) và [deploy/service.yml](deploy/service.yml) (phần tính tiền theo giờ). Chạy `destroy` là xoá hẳn phần tính tiền.
-- **Key LLM**: cả nhóm key nằm trong 1 secret JSON trên Secrets Manager và được đưa vào container qua biến `APP_SECRETS`. Key không vào image, không vào GitHub.
-- **Cấu hình cho máy nhỏ**: bản cloud chạy trên 1 vCPU / 4 GB và không có reranker (`WITH_RERANKER=0`, chế độ `hybrid`). Bản này chỉ bằng nửa tiền và trả lời nhanh hơn nhiều so với rerank trên CPU, trong khi hit@5 vẫn đạt 42/42.
-- **Giữ chi phí trong tầm**: API giới hạn 200 câu/ngày và 6 câu/phút. Mỗi service chạy đúng 1 task. Budget gửi email cảnh báo khi vượt $30/tháng.
-- **Chi phí ước tính**: ~$0,12/giờ (~$85/tháng nếu chạy 24/7), nên chỉ bật khi demo.
+```
+Trình duyệt ─▶ Vercel (web/, Next.js) ─fetch─▶ Hugging Face Space (Docker, CPU 2 vCPU / 16 GB)
+                                                FastAPI + bge-m3 + FAISS + BM25 ─▶ chuỗi LLM dự phòng
+```
+
+- **API**: [deploy/hf_space.py](deploy/hf_space.py) gom `Dockerfile`, `src/`, `data/index/` rồi đẩy lên một Docker Space. Hugging Face tự build image, nên máy không cần Docker. Key LLM nằm trong mục Secrets của Space, không vào image hay git.
+- **Giao diện** ([web/](web)): Next.js 16, trang tĩnh. Trình duyệt gọi thẳng API (API bật CORS qua `CORS_ORIGINS` / `CORS_ORIGIN_REGEX`), nên không bị giới hạn thời gian chạy hàm của Vercel. Các tính năng:
+  - Câu trả lời dạng markdown, các số `[n]` bấm được để mở trang nguồn.
+  - Nguồn có thể mở rộng để xem đoạn trích.
+  - Tuỳ chọn cách tìm kiếm, `top_k`, bật/tắt viết lại câu hỏi.
+  - Hỗ trợ chế độ tối và màn hình điện thoại.
+  - Tự chờ khi Space đang thức dậy.
+- **Bản cloud** chạy chế độ `hybrid`, không có reranker (`WITH_RERANKER=0`). Trên 2 vCPU, reranker làm mỗi câu chậm thêm vài chục giây, trong khi `hybrid` vẫn đạt hit@5 42/42 (MRR@10 0,848 so với 0,880 khi có rerank).
+- **Giới hạn**: 300 câu/ngày và 10 câu/phút (`MAX_ASKS_PER_DAY`, `MAX_ASKS_PER_MINUTE`), để không ai dùng hết quota LLM miễn phí.
+
+Kế hoạch ban đầu là AWS App Runner, nhưng dịch vụ này đã ngừng nhận khách hàng mới từ 30/4/2026. Phương án thay thế là ECS Express Mode ([deploy/AWS.md](deploy/AWS.md)): đã viết xong (CloudFormation, workflow GitHub Actions, OIDC) nhưng bỏ vì tốn khoảng $85/tháng. Phần này giữ lại để tham khảo.
+
+**Chạy giao diện Next.js trên máy:**
+
+```bash
+cd web && npm install
+NEXT_PUBLIC_API_URL=http://localhost:8000 npm run dev      # http://localhost:3000
+# API cần cho phép origin này: CORS_ORIGINS=http://localhost:3000 uvicorn src.api.main:app
+```
 
 ## Kết quả đánh giá
 

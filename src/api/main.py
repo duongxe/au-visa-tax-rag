@@ -17,6 +17,7 @@ from contextlib import asynccontextmanager
 from typing import Literal
 
 from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
 log = logging.getLogger("uvicorn.error")
@@ -65,6 +66,17 @@ app = FastAPI(
     version="0.6.0",
     lifespan=lifespan,
 )
+
+# The Vercel frontend calls the API straight from the browser, so the API must
+# allow its origin. CORS_ORIGINS="https://my-app.vercel.app,http://localhost:3000";
+# empty = no cross-origin access (Streamlit calls from its server, so it needs none).
+_origins = [o.strip() for o in os.getenv("CORS_ORIGINS", "").split(",") if o.strip()]
+_origin_regex = os.getenv("CORS_ORIGIN_REGEX") or None
+if _origins or _origin_regex:
+    app.add_middleware(CORSMiddleware, allow_origins=_origins, allow_methods=["GET", "POST"],
+                       allow_headers=["Content-Type"],
+                       # preview deployments: https://<project>-<hash>-<team>.vercel.app
+                       allow_origin_regex=_origin_regex)
 
 
 class AskRequest(BaseModel):

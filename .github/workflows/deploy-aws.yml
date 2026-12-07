@@ -2,7 +2,7 @@
 #   Actions > "Deploy to AWS" > Run workflow > action = deploy | destroy
 # destroy deletes the service stack (Fargate tasks + load balancer), which stops
 # all hourly costs; ECR, S3, the secret and IAM roles stay (pennies per month).
-# Setup: see deploy/README.md.
+# Not used (AWS has no free option for this app); setup: deploy/AWS.md.
 name: Deploy to AWS
 
 on:
