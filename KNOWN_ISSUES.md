@@ -105,8 +105,14 @@ Kết quả đánh giá chi tiết: [eval/results.md](eval/results.md).
   - Chạy API qua `api/index.py` với `VERCEL=1`: khởi động 1,9 giây, dùng 164 MB RAM, trả lời câu visa 500 và câu working holiday đúng, có nguồn.
   - CORS hoạt động đúng.
   - Giao diện Next.js gọi API này chạy tốt.
-- **Chưa biết**: Vercel có nhận đúng `vercel.json` hay không (rewrite mọi đường dẫn về `api/index`, `excludeFiles`, Python 3.13 theo `.python-version`), và kích thước gói hàm thực tế. Giới hạn là 500 MB.
-- **Cách sửa**: xem log build của Vercel. Nếu Vercel tự nhận preset FastAPI, chọn lại **Other**.
+- **Chưa biết**: dùng Vercel Services (beta) với service `api` có `root: "."` (gốc repo), nên chưa chắc về mấy điểm sau:
+  - Vercel có lấy `requirements.txt` ở gốc repo không.
+  - Entrypoint `api.index:app` có được nhận đúng không.
+  - `excludeFiles` có áp dụng không.
+  - Kích thước gói hàm thực tế (giới hạn là 500 MB).
+
+  Trên máy, đường dẫn `/api/health`, `/api/docs` và `/api/ask` đã được kiểm tra qua middleware `ApiPrefix` (Vercel không cắt tiền tố `/api`).
+- **Cách sửa**: xem Build Logs của Vercel. Nếu service `api` không nhận `requirements.txt` ở gốc, chuyển API vào một thư mục riêng có `pyproject.toml`.
 
 ### 13b. Bản cloud tìm kiếm kém hơn bản trên máy
 - **Hiện tượng**: mistral-embed ở chế độ vector có MRR@10 0,804 và hit@1 27/42, so với 0,880 và 33/42 của bge-m3 + rerank. hit@5 vẫn đạt 42/42, nên câu trả lời ít bị ảnh hưởng. Riêng chế độ hybrid với mistral-embed lại kém hơn (0,695), có lẽ BM25 kéo sai thứ tự khi vector dense yếu hơn. Chưa tìm hiểu kỹ.
@@ -117,7 +123,7 @@ Kết quả đánh giá chi tiết: [eval/results.md](eval/results.md).
 - **Lưu ý**: tài khoản Mistral miễn phí từng báo 429 với `mistral-medium` và `mistral-small`, nhưng `mistral-embed` chạy được (đã thử ngày 2026-12-07).
 
 ### 13d. API cho mọi trang `*.vercel.app` gọi tới
-- **Hiện tượng**: mặc định trên Vercel, `CORS_ORIGIN_REGEX` cho phép mọi domain dạng `https://<tên>.vercel.app`, để cả link preview cũng gọi được API. API vốn công khai (ai cũng gọi được bằng curl), nhưng trang Vercel của người khác cũng có thể dùng chung lượt hỏi của bạn.
+- **Hiện tượng**: giao diện gọi API cùng domain nên không cần CORS. Tuy vậy, mặc định trên Vercel, `CORS_ORIGIN_REGEX` vẫn cho phép mọi domain dạng `https://<tên>.vercel.app`; mặc định này còn lại từ cách deploy thành 2 project. API vốn công khai (ai cũng gọi được bằng curl), nhưng trang Vercel của người khác cũng có thể dùng chung lượt hỏi của bạn.
 - **Cách sửa**: đặt `CORS_ORIGINS` đúng domain của bạn và đặt `CORS_ORIGIN_REGEX` thành chuỗi rỗng trong Environment Variables của project api.
 
 ### 13e. Ngày dữ liệu hiển thị là ngày build index

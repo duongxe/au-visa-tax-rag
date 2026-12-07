@@ -1,7 +1,10 @@
-// Client for the FastAPI service (src/api/main.py). The browser calls it directly,
-// so the API must allow this site's origin (CORS_ORIGINS / CORS_ORIGIN_REGEX).
-
-export const API_URL = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000").replace(/\/+$/, "");
+// Client for the FastAPI service (src/api/main.py).
+// On Vercel both run in one project (vercel.json "services"): the API is served
+// on the same domain under /api, so no URL or CORS setting is needed. In
+// `npm run dev` the API is the local uvicorn. NEXT_PUBLIC_API_URL overrides both
+// (an API on another domain must then allow this origin: CORS_ORIGINS).
+const DEFAULT_API_URL = process.env.NODE_ENV === "development" ? "http://localhost:8000" : "/api";
+export const API_URL = (process.env.NEXT_PUBLIC_API_URL || DEFAULT_API_URL).replace(/\/+$/, "");
 
 const ASK_TIMEOUT_MS = 150_000; // the API may try several LLM providers in a row
 

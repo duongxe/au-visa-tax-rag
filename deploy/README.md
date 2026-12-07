@@ -1,15 +1,17 @@
-# Deploy miễn phí lên Vercel (API + giao diện)
+# Deploy miễn phí lên Vercel (API + giao diện trong một project)
 
-Toàn bộ chạy trên gói **Hobby** miễn phí của Vercel, **không cần thẻ**. Cùng một repo GitHub được import thành **2 project**:
+Toàn bộ chạy trên gói **Hobby** miễn phí của Vercel, **không cần thẻ**. Repo được deploy thành **một project** nhờ tính năng [Vercel Services](https://vercel.com/docs/services) (beta). [vercel.json](../vercel.json) khai báo 2 service và cách chia đường dẫn giữa chúng:
 
 ```
-Trình duyệt ──▶ project "web":  web/ (Next.js, trang tĩnh)
-     │
-     └─fetch──▶ project "api":  api/index.py (FastAPI, 1 hàm Python serverless)
-                  ├─ FAISS (data/index_mistral) trên 5.564 đoạn tài liệu
-                  ├─ Mistral embedding API (vector câu hỏi, 1 lần gọi/câu)
-                  └─ chuỗi LLM: Gemini / Groq / Mistral / OpenRouter
+Trình duyệt ──▶ https://<project>.vercel.app
+                 ├─ /api/*  ──▶ service "api": api/index.py (FastAPI, hàm Python serverless)
+                 │               ├─ FAISS (data/index_mistral) trên 5.564 đoạn tài liệu
+                 │               ├─ Mistral embedding API (vector câu hỏi, 1 lần gọi/câu)
+                 │               └─ chuỗi LLM: Gemini / Groq / Mistral / OpenRouter
+                 └─ /*      ──▶ service "web": web/ (Next.js)
 ```
+
+Giao diện và API nằm chung một domain. Giao diện gọi `/api/ask`, nên không cần đặt URL API hay cấu hình CORS.
 
 **Vì sao không còn bge-m3 trên cloud?** bge-m3 cần torch và khoảng 3 GB RAM. Các nền tảng miễn phí không cần thẻ thì không có chừng đó RAM, còn Hugging Face bắt mua gói PRO mới chạy được Docker Space hoặc gọi model qua API. Vì vậy bản cloud dùng **Mistral embedding** (`mistral-embed`) với một index riêng ở `data/index_mistral/`. API chỉ cần khoảng 165 MB RAM và khởi động trong 2 giây. Trên máy bạn vẫn dùng bge-m3 như cũ (`EMBEDDING_BACKEND=local`).
 
@@ -26,50 +28,53 @@ Khi chạy trên Vercel (biến `VERCEL=1` do Vercel tự đặt), API tự dùn
 - Mistral embedding, chế độ `vector`.
 - Không dùng reranker.
 - Giới hạn 300 câu/ngày và 10 câu/phút.
-- Cho phép mọi trang `https://*.vercel.app` gọi tới (CORS).
 
 ## Bước 1: Tài khoản Vercel
 
 Vào https://vercel.com/signup, chọn **Continue with GitHub**, rồi chọn gói **Hobby**. Không cần thẻ.
 
-## Bước 2: Project API
+## Bước 2: Import repo (~5 phút)
 
-1. Trên Vercel, chọn **Add New… › Project**, rồi **Import** repo `au-visa-tax-rag`.
-2. Ô **Project Name** điền `au-visa-tax-rag-api`.
-3. **Framework Preset** chọn **Other**.
-4. **Root Directory** để `./` (gốc repo). Vercel tự đọc [vercel.json](../vercel.json) và [requirements.txt](../requirements.txt).
-5. Mở mục **Environment Variables**, thêm các key LLM. Phần Value chép từ file `.env` trên máy bạn:
+1. Trên Vercel, bấm **Add New… › Project**, rồi bấm **Import** ở repo `au-visa-tax-rag`.
+2. Trang **Configure Project**:
 
-   | Key | Bắt buộc? |
+   | Mục | Điền |
    |---|---|
-   | `MISTRAL_API_KEY` | **Có**: cần cho embedding câu hỏi |
-   | `GEMINI_API_KEY` | nên có (model trả lời chính) |
-   | `GROQ_API_KEY` | nên có (dự phòng) |
-   | `OPENROUTER_API_KEY` | nên có |
+   | Project Name | `au-visa-tax-rag` (tên này thành link demo) |
+   | Framework Preset | **Services** (Vercel thường tự chọn vì đọc được `vercel.json`) |
+   | Root Directory | để nguyên `./`, **không** chọn `web` |
 
-6. Bấm **Deploy** và đợi khoảng 1–2 phút. Khi xong, Vercel cho link dạng `https://au-visa-tax-rag-api.vercel.app`.
-7. Mở `https://au-visa-tax-rag-api.vercel.app/health` để kiểm tra:
-   - `"embedding_model": "mistral-embed"`
-   - `llm_chain` không rỗng
+3. Mở mục **Environment Variables**, rồi thêm từng key. Phần Value chép từ file `.env` trên máy bạn:
 
-   Nếu đúng như vậy là API đã chạy. Ngoài ra, `/docs` là trang thử API.
+   | Key | Ghi chú |
+   |---|---|
+   | `MISTRAL_API_KEY` | **bắt buộc**: dùng cho embedding câu hỏi |
+   | `GEMINI_API_KEY` | model trả lời chính |
+   | `GROQ_API_KEY` | dự phòng |
+   | `OPENROUTER_API_KEY` | dự phòng |
 
-## Bước 3: Project giao diện
+4. Bấm **Deploy**. Vercel build 2 service (Next.js và Python), mất khoảng 2–4 phút.
 
-1. Lại chọn **Add New… › Project**, rồi **Import** cùng repo `au-visa-tax-rag` một lần nữa.
-2. Ô **Project Name** điền `au-visa-tax-rag`. Tên này sẽ thành link demo.
-3. **Root Directory**: bấm **Edit**, rồi chọn thư mục `web`. **Framework Preset** sẽ tự nhận Next.js.
-4. **Environment Variables**: thêm `NEXT_PUBLIC_API_URL` = `https://au-visa-tax-rag-api.vercel.app`. Lấy đúng link API ở bước 2, không có dấu `/` ở cuối.
-5. Bấm **Deploy**. Link demo sẽ có dạng `https://au-visa-tax-rag.vercel.app`.
+## Bước 3: Kiểm tra
+
+- Mở `https://<project>.vercel.app/api/health`. Kết quả đúng phải có:
+  - `"status": "ok"`
+  - `"embedding_model": "mistral-embed"`
+  - `llm_chain` không rỗng
+- Mở `https://<project>.vercel.app`, rồi bấm một câu hỏi mẫu.
+- Trang thử API nằm ở `https://<project>.vercel.app/api/docs`.
+
+**Nếu lỗi:**
+- Build lỗi: mở deployment, vào **Build Logs**, rồi copy khoảng 20 dòng cuối.
+- `/api/health` lỗi: vào **Logs** của project, rồi copy dòng lỗi.
 
 ## Cập nhật về sau
 
 | Thay đổi | Làm |
 |---|---|
-| Bất kỳ code nào | `git push` lên `main`. **Cả 2 project tự deploy lại.** |
+| Bất kỳ code nào | `git push` lên `main`. Vercel tự deploy lại. |
 | Chỉ mục mới (sau khi tải lại tài liệu) | Build lại index bge-m3 trên máy, rồi chạy `EMBEDDING_BACKEND=mistral python -m src.retrieval.build_index --skip-chunk --force` (khoảng 6 phút), commit thư mục `data/index_mistral/`, rồi push. |
-| Đổi key LLM | Vercel › project api › **Settings › Environment Variables**, rồi vào **Deployments › Redeploy**. |
-| Đổi link API | Sửa `NEXT_PUBLIC_API_URL` ở project web, rồi **Redeploy**. Biến này được gắn vào lúc build. |
+| Đổi key LLM | Vercel › project › **Settings › Environment Variables**, rồi vào **Deployments › Redeploy**. |
 
 ## Giới hạn của gói miễn phí
 

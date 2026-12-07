@@ -202,10 +202,11 @@ streamlit run app/streamlit_app.py                  # API_URL=http://localhost:8
 
 ## Deploy miễn phí (Giai đoạn 7)
 
-Bản demo chạy hoàn toàn trên gói **Hobby miễn phí của Vercel**, không cần thẻ. Cùng một repo được import thành 2 project: **API** (FastAPI, một hàm Python serverless) và **giao diện** (Next.js). Hướng dẫn từng bước nằm trong [deploy/README.md](deploy/README.md).
+Bản demo chạy hoàn toàn trên gói **Hobby miễn phí của Vercel**, không cần thẻ. Repo được deploy thành **một project** bằng [Vercel Services](https://vercel.com/docs/services) ([vercel.json](vercel.json)): `/api/*` chạy **API** (FastAPI, một hàm Python serverless), còn các đường dẫn khác chạy **giao diện** (Next.js). Hai phần dùng chung một domain, nên không cần CORS. Hướng dẫn từng bước nằm trong [deploy/README.md](deploy/README.md).
 
 ```
-Trình duyệt ─▶ Vercel "web" (web/, Next.js) ─fetch─▶ Vercel "api" (api/index.py → FastAPI)
+Trình duyệt ─▶ <project>.vercel.app ─┬─ /*     ─▶ service "web" (web/, Next.js)
+                                     └─ /api/* ─▶ service "api" (api/index.py → FastAPI)
                                                      FAISS + Mistral embedding ─▶ chuỗi LLM dự phòng
 ```
 
@@ -226,9 +227,8 @@ Trình duyệt ─▶ Vercel "web" (web/, Next.js) ─fetch─▶ Vercel "api" (
 - **Khi chạy trên Vercel**, API tự dùng các mặc định cho bản demo công khai (`VERCEL=1`):
   - Mistral embedding, không dùng reranker.
   - Giới hạn 300 câu/ngày và 10 câu/phút.
-  - Cho phép mọi trang `*.vercel.app` gọi tới (CORS).
   - Nếu API embedding lỗi, tự chuyển sang tìm kiếm từ khoá BM25.
-- **Giao diện** ([web/](web)): Next.js 16, trang tĩnh. Trình duyệt gọi thẳng API.
+- **Giao diện** ([web/](web)): Next.js 16, trang tĩnh, gọi `/api` cùng domain.
   - Câu trả lời dạng markdown, các số `[n]` bấm được để mở trang nguồn.
   - Nguồn mở rộng được để xem đoạn trích.
   - Có tuỳ chọn cách tìm kiếm và `top_k`.
