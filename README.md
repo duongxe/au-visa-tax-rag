@@ -30,15 +30,13 @@ Trợ lý hỏi đáp (RAG) về **visa, thuế, super và quyền lợi lao đ�
 ## Kiến trúc
 
 ```mermaid
-flowchart LR
+flowchart TB
   subgraph offline["Chuẩn bị dữ liệu (chạy 1 lần)"]
-    direction TB
     A["3 trang chính phủ<br/>HTML + PDF"] --> B["fetch + clean<br/>→ JSON có heading, trang"]
     B --> C["chunk 400–550 token<br/>lọc trùng"]
     C --> D[("FAISS<br/>bge-m3 · mistral-embed")]
   end
   subgraph online["Mỗi câu hỏi"]
-    direction TB
     Q["Câu hỏi VI / EN"] --> R["LLM nhanh viết lại<br/>1–3 truy vấn tiếng Anh"]
     R --> S["vector + BM25<br/>gộp bằng RRF"]
     D --> S
